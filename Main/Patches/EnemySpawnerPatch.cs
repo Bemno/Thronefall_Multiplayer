@@ -30,10 +30,22 @@ public class EnemySpawnerPatch
 	    // dawn save captured a tiny value (e.g. 8) and Retry Day wiped the team's accumulated economy.
 	    // Saving GlobalData.Internal.Balance makes save and restore symmetric and removes the mirror
 	    // dependency. (Host-only field, but it is also valid/zero on clients whose save we never restore.)
-	    var balance = GlobalData.Internal.Balance;
+	    // The dawn save runs while the day's income is still in flight: buildings' CoinSpawners have not
+	    // emitted every coin yet and spawned coins are still flying to a player. Vanilla saves
+	    // PlayerInteraction.TrueBalance (balance + TagManager.coins + CoinSpawner.AllCoinsLeftToBeSpawned)
+	    // for that reason; without the same pending terms Retry Day loses that day's income.
+	    var pendingCoins = 0;
+	    var pendingCores = 0;
+	    if (TagManager.instance)
+	    {
+		    pendingCoins = TagManager.instance.coins.Count + CoinSpawner.AllCoinsLeftToBeSpawned;
+		    pendingCores = TagManager.instance.energyCores.Count + EnergyCoreSpawner.AllAllEnergyCoresLeftToBeSpawned;
+	    }
+
+	    var balance = GlobalData.Internal.Balance + pendingCoins;
 	    MatchSaveLoadHandler.SaveValue(guid, "mpSharedBalance", balance);
-	    MatchSaveLoadHandler.SaveValue(guid, "mpSharedEnergyCores", GlobalData.Internal.EnergyCores);
-	    Plugin.Log.LogInfo($"[GoldDiag] saved mpSharedBalance={balance} wave={self.Wavenumber}");
+	    MatchSaveLoadHandler.SaveValue(guid, "mpSharedEnergyCores", GlobalData.Internal.EnergyCores + pendingCores);
+	    Plugin.Log.LogInfo($"[GoldDiag] saved mpSharedBalance={balance} (pending coins {pendingCoins}) wave={self.Wavenumber}");
     }
 
     private static void OnLoad(On.EnemySpawner.orig_OnLoad original, EnemySpawner self, string guid)

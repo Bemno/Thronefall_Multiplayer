@@ -287,6 +287,10 @@ public static class BuildSlotPatch
                 break;
             }
         }
+
+        // Vanilla refreshes the upgrade cue (dashed outline) only on focus changes, dusk/dawn and the builder's own
+        // BuildComplete. On the peer that did not build, a building upgraded to its last level kept its cue all day.
+        building.buildingInteractor.UpdateInteractionState();
     }
 
     // Vanilla TryToBuildOrUpgradeAndPay also builds the slots its activator upgrades along with it (the gate in a
@@ -328,6 +332,10 @@ public static class BuildSlotPatch
             dependent.OnUpgradeChoiceComplete(branch.choiceDetails);
             _disableNetworkHook = false;
             selected.Value = null;
+            if (dependent.buildingInteractor != null)
+            {
+                dependent.buildingInteractor.UpdateInteractionState();
+            }
             Plugin.Log.LogInfo($"[BuildDiag] slot {id}: also built dependent '{dependent.name}' to level {dependentLevel + 1}");
         }
     }

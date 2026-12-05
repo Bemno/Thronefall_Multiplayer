@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.IO;
+using ThronefallMP.Patches;
 using TMPro;
 using UnityEngine;
 using UnityEngine.TextCore.LowLevel;
@@ -197,9 +198,10 @@ public class ChatPanel : BaseUI
         switch (_chatBoxContainer.activeSelf)
         {
             case false when _justClosed:
-                _justClosed = Input.GetKeyDown(KeyCode.Return);
+                // Swallow the Enter that submitted the message, so an Enter chat key does not reopen the box.
+                _justClosed = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
                 break;
-            case false when Input.GetKeyDown(KeyCode.Return):
+            case false when ModKeybinds.Pressed(ModKeybinds.OpenChat):
                 _chatBoxContainer.SetActive(true);
                 LocalGamestate.Instance.SetPlayerFreezeState(true);
                 break;

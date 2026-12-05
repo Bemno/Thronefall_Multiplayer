@@ -1,4 +1,5 @@
-﻿using ThronefallMP.UI.Controls;
+﻿using ThronefallMP.Patches;
+using ThronefallMP.UI.Controls;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -123,7 +124,7 @@ public class GameStatusPanel : BaseUI
 
     private void Update()
     {
-        if (Plugin.Instance.Network.Online && Input.GetKeyDown(KeyCode.BackQuote))
+        if (Plugin.Instance.Network.Online && ModKeybinds.Pressed(ModKeybinds.PlayerList))
         {
             _playerList.SetActive(!_playerList.activeSelf);
             _copyInvite.gameObject.SetActive(_playerList.activeSelf);

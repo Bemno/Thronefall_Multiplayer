@@ -230,6 +230,12 @@ public static class PacketHandler
             return;
         }
 
+        var stage2 = BossSpawnRegistry.DeathStage(spawn);
+        if (stage2 != null)
+        {
+            FinalBossDragonPatch.ActivateStage2(stage2, packet.Position);
+        }
+
         // Spawns the minion with its authoritative Identifier id and advances the Spawn's
         // spawnedUnits/finished bookkeeping so the boss' wave loop terminates on this peer too.
         EnemySpawnerPatch.SpawnEnemy(spawn, packet.DifficultyMulti, packet.Position, packet.Id, packet.Coins, packet.Elite);

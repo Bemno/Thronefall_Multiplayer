@@ -16,10 +16,20 @@ namespace ThronefallMP.Network;
 public static class BossSpawnRegistry
 {
     private static List<Spawn> _spawns;
+    private static readonly Dictionary<Spawn, GameObject> DragonDeathSpawns = new();
 
     static BossSpawnRegistry()
     {
         SceneManager.sceneLoaded += (_, _) => _spawns = null;
+    }
+
+    // The final dragon's on-death wave (Totend's Corrupt King) lives inside its stage 2 spawner, which has to be
+    // active before the King can be spawned on a peer. The spawner object is kept rather than the dragon: the dragon
+    // is destroyed the frame it dies, often before a client receives the King's packet.
+    public static GameObject DeathStage(Spawn spawn)
+    {
+        EnsureBuilt();
+        return DragonDeathSpawns.TryGetValue(spawn, out var stage) ? stage : null;
     }
 
     // Returns the deterministic index of a boss-owned Spawn, or -1 if the Spawn is not reachable
@@ -43,6 +53,7 @@ public static class BossSpawnRegistry
             return;
         }
 
+        DragonDeathSpawns.Clear();
         // Bosses can be inactive until triggered, so include inactive objects.
         var entries = new List<(string path, int index, Spawn spawn)>();
         foreach (var boss in Object.FindObjectsOfType<Ghostqueen>(true))
@@ -81,6 +92,64 @@ public static class BossSpawnRegistry
             for (var i = 0; i < wave.spawns.Count; ++i)
             {
                 entries.Add((Helpers.GetPath(spawner.transform), i, wave.spawns[i]));
+            }
+        }
+
+        // Freifort's Iron Castle calls in its own reinforcement waves at 75/50/25% health.
+        foreach (var spawner in Object.FindObjectsOfType<IronCastleEnemySpawning>(true))
+        {
+            var waves = Traverse.Create(spawner).Field<List<Wave>>("waves").Value;
+            if (waves == null)
+            {
+                continue;
+            }
+
+            for (var w = 0; w < waves.Count; ++w)
+            {
+                if (waves[w]?.spawns == null)
+                {
+                    continue;
+                }
+
+                for (var i = 0; i < waves[w].spawns.Count; ++i)
+                {
+                    entries.Add((Helpers.GetPath(spawner.transform), w * 1000 + i, waves[w].spawns[i]));
+                }
+            }
+        }
+
+        // Totend's dragon summons a wave each time it loses a health segment, and the Corrupt King when it dies.
+        foreach (var dragon in Object.FindObjectsOfType<FinalBossDragon>(true))
+        {
+            var path = Helpers.GetPath(dragon.transform);
+            var waves = Traverse.Create(dragon).Field<List<Wave>>("waves").Value;
+            if (waves != null)
+            {
+                for (var w = 0; w < waves.Count; ++w)
+                {
+                    if (waves[w]?.spawns == null)
+                    {
+                        continue;
+                    }
+
+                    for (var i = 0; i < waves[w].spawns.Count; ++i)
+                    {
+                        entries.Add((path, w * 1000 + i, waves[w].spawns[i]));
+                    }
+                }
+            }
+
+            var onDeath = Traverse.Create(dragon).Field<Wave>("immediateWaveOnDeath").Value;
+            var stage2 = Traverse.Create(dragon).Field<GameObject>("stage2SpawnerObj").Value;
+            if (onDeath?.spawns == null)
+            {
+                continue;
+            }
+
+            for (var i = 0; i < onDeath.spawns.Count; ++i)
+            {
+                entries.Add((path, 1000000 + i, onDeath.spawns[i]));
+                DragonDeathSpawns[onDeath.spawns[i]] = stage2;
             }
         }
 

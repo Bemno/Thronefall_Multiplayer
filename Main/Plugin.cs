@@ -74,6 +74,9 @@ namespace ThronefallMP
             }
             
             Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly());
+            // Bind now so the [Controls] keys appear in the config file before the Controls menu is first opened.
+            _ = ModKeybinds.OpenChat;
+            _ = ModKeybinds.PlayerList;
             
             // Patch all the methods.
             BuildingInteractorPatch.Apply();

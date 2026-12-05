@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.IO;
+using ThronefallMP.Patches;
 using TMPro;
 using UnityEngine;
 using UnityEngine.TextCore.LowLevel;
@@ -35,7 +36,7 @@ public class ChatPanel : BaseUI
     private readonly List<Message> _lines = new();
     private TMP_FontAsset _chatBoxFont;
     private TMP_FontAsset _chatFont;
-    private bool _justClosed;
+    private int _closedFrame = -1;
 
     private Font CreateFont()
     {
@@ -137,7 +138,8 @@ public class ChatPanel : BaseUI
         _chatBox.gameObject.AddComponent<Mask>();
         _chatBox.textComponent.color = InputColor;
         _chatBox.textComponent.alignment = TextAlignmentOptions.Left;
-        _chatBox.characterLimit = 0;
+        // Chat travels in a 4096 byte buffer (Network._chatBuffer); 500 chars stay under it even at 4 bytes per char.
+        _chatBox.characterLimit = 500;
         _chatBox.lineLimit = 1;
         _chatBox.onSubmit.AddListener(OnSendMessage);
         _chatBoxContainer = _chatBox.transform.parent.gameObject;
@@ -196,12 +198,14 @@ public class ChatPanel : BaseUI
 
         switch (_chatBoxContainer.activeSelf)
         {
-            case false when _justClosed:
-                _justClosed = Input.GetKeyDown(KeyCode.Return);
-                break;
-            case false when Input.GetKeyDown(KeyCode.Return):
+            // The Enter that submitted the message is still "down" this frame; don't let it reopen the box.
+            case false when ModKeybinds.Pressed(ModKeybinds.OpenChat) && Time.frameCount != _closedFrame:
                 _chatBoxContainer.SetActive(true);
-                LocalGamestate.Instance.SetPlayerFreezeState(true);
+                if (LocalGamestate.Instance != null)
+                {
+                    LocalGamestate.Instance.SetPlayerFreezeState(true);
+                }
+
                 break;
             case true when !_chatBox.isFocused:
                 _chatBox.Select();
@@ -219,8 +223,13 @@ public class ChatPanel : BaseUI
         
         _chatBox.text = "";
         _chatBoxContainer.SetActive(false);
-        LocalGamestate.Instance.SetPlayerFreezeState(false);
-        _justClosed = true;
+        // A menu opened while typing (victory, a level-up choice) keeps its own player freeze.
+        var menu = UIFrameManager.instance != null ? UIFrameManager.instance.ActiveFrame : null;
+        if (LocalGamestate.Instance != null && (menu == null || !menu.freezePlayer))
+        {
+            LocalGamestate.Instance.SetPlayerFreezeState(false);
+        }
+        _closedFrame = Time.frameCount;
     }
 
     private bool OnMessageReceived(string user, string message)

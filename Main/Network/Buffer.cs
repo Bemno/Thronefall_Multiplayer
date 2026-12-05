@@ -30,7 +30,8 @@ public class Buffer
             return;
         }
 
-        Array.Resize(ref Data, Data.Length * 2);
+        // A single doubling is not enough for a write larger than the current capacity (chat messages over ~60 chars).
+        Array.Resize(ref Data, Math.Max(Data.Length * 2, WriteHead + extra));
     }
 
     public bool CanRead(int size)

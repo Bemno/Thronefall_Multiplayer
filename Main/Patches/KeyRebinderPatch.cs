@@ -4,7 +4,9 @@ using System.Collections.Generic;
 using BepInEx.Configuration;
 using HarmonyLib;
 using Rewired;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 namespace ThronefallMP.Patches;
 
@@ -25,7 +27,18 @@ public static class ModKeybinds
     // True while the Controls menu waits for a key, so the key being bound does not also trigger its action.
     public static bool Listening => KeyRebinder.listening;
 
-    public static bool Pressed(ConfigEntry<KeyCode> bind) => !Listening && Input.GetKeyDown(bind.Value);
+    // A letter bound here must not fire while it is being typed into the chat or a lobby field, nor while a game menu
+    // is open: the key may also be a menu key there (E applies), and the menus own the keyboard and player freeze.
+    public static bool Pressed(ConfigEntry<KeyCode> bind) =>
+        !Listening && Input.GetKeyDown(bind.Value) && !TextInputFocused() && !MenuOpen();
+
+    private static bool MenuOpen() => UIFrameManager.instance != null && UIFrameManager.instance.ActiveFrame != null;
+
+    private static bool TextInputFocused()
+    {
+        var selected = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
+        return selected != null && selected.TryGetComponent<TMP_InputField>(out var field) && field.isFocused;
+    }
 
     public static string DisplayName(KeyCode key) => key switch
     {
@@ -58,8 +71,11 @@ public static class KeyRebinderRegeneratePatch
             return;
         }
 
-        var nextId = __instance.buttonParent.GetComponentsInChildren<ScrollElementID>(true).Length;
-        ThronefallUIElement previous = vanillaButtons[vanillaButtons.Count - 1].target;
+        // Vanilla destroys the previous generation's rows with a deferred Destroy, so counting children would include
+        // them; continue after the last new vanilla row instead.
+        var lastVanilla = vanillaButtons[vanillaButtons.Count - 1];
+        var nextId = lastVanilla.GetComponent<ScrollElementID>().id + 1;
+        ThronefallUIElement previous = lastVanilla.target;
         previous.botNav = AddRow(__instance, "Open Chat (Multiplayer)", ModKeybinds.OpenChat, ref nextId, previous);
         previous = previous.botNav;
         previous.botNav = AddRow(__instance, "Player List (Multiplayer)", ModKeybinds.PlayerList, ref nextId, previous);
@@ -88,7 +104,9 @@ public static class KeyRebinderRegeneratePatch
         {
             if (!KeyRebinder.listening)
             {
-                rebinder.StartCoroutine(ListenForKey(rebinder, row));
+                // On the plugin, not the menu: closing the menu mid-capture would stop a coroutine running on it and
+                // leave KeyRebinder.listening set and every Rewired map disabled.
+                Plugin.Instance.StartCoroutine(ListenForKey(rebinder, row));
             }
         });
         target.SetOriginalString(label);
@@ -125,13 +143,18 @@ public static class KeyRebinderRegeneratePatch
         var deadline = Time.unscaledTime + 3f;
         while (Time.unscaledTime < deadline)
         {
-            rebinder.remapListenTimerText.text = Mathf.RoundToInt(deadline - Time.unscaledTime).ToString();
-            var key = PressedKeyboardKey();
-            if (key == KeyCode.Escape)
+            if (rebinder == null || !rebinder.isActiveAndEnabled)
             {
                 break;
             }
 
+            rebinder.remapListenTimerText.text = Mathf.RoundToInt(deadline - Time.unscaledTime).ToString();
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                break;
+            }
+
+            var key = PressedKeyboardKey();
             if (key != KeyCode.None)
             {
                 row.Bind.Value = key;
@@ -141,8 +164,16 @@ public static class KeyRebinderRegeneratePatch
             yield return null;
         }
 
-        rebinder.listeningToRemapPopUp.SetActive(false);
-        Refresh(row);
+        if (rebinder != null)
+        {
+            rebinder.listeningToRemapPopUp.SetActive(false);
+        }
+
+        if (row.Display != null)
+        {
+            Refresh(row);
+        }
+
         yield return new WaitForSecondsRealtime(0.1f);
         KeyRebinder.listening = false;
         player.controllers.maps.SetAllMapsEnabled(true);
@@ -165,6 +196,25 @@ public static class KeyRebinderRegeneratePatch
         }
 
         return KeyCode.None;
+    }
+}
+
+// Vanilla's own ListenForRebind coroutine dies with the menu if the Controls frame is closed mid-capture (in MP the
+// game keeps running behind menus, so victory, a level load or a host restart can do that), leaving listening set and
+// every Rewired map disabled. Undo that when the menu goes away.
+[HarmonyPatch(typeof(KeyRebinder), "OnDisable")]
+public static class KeyRebinderDisablePatch
+{
+    private static void Postfix(KeyRebinder __instance)
+    {
+        if (!KeyRebinder.listening)
+        {
+            return;
+        }
+
+        __instance.listeningToRemapPopUp.SetActive(false);
+        KeyRebinder.listening = false;
+        ReInput.players.GetPlayer(0).controllers.maps.SetAllMapsEnabled(true);
     }
 }
 

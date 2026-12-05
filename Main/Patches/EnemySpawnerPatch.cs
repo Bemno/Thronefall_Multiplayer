@@ -210,11 +210,19 @@ public class EnemySpawnerPatch
 
     // Vanilla's TaggedObject-less branch of Spawn.Update: activate the scene object and finish the spawn, with no
     // position roll, coins or buffs. Runs on every peer from the host's packet so the activation happens together.
-    private static void ActivateSceneObject(Spawn self)
+    // The object can be an inactive container whose enemy only becomes visible once enabled (Totend's FINAL BOSS FIGHT
+    // holds the dragon); that enemy gets the packet's id so HpSync covers it and its phases stay in step on every peer.
+    private static void ActivateSceneObject(Spawn self, ushort id)
     {
 	    self.enemyPrefab.SetActive(true);
 	    Traverse.Create(self).Field<bool>("finished").Value = true;
-	    Plugin.Log.LogInfo($"Activated scene object '{self.enemyPrefab.name}'");
+	    var enemy = self.enemyPrefab.GetComponentInChildren<TaggedObject>();
+	    if (enemy != null && enemy.GetComponent<Hp>() != null && enemy.GetComponent<Identifier>() == null)
+	    {
+		    enemy.gameObject.AddComponent<Identifier>().SetIdentity(IdentifierType.Enemy, id);
+	    }
+
+	    Plugin.Log.LogInfo($"Activated scene object '{self.enemyPrefab.name}'{(enemy != null ? $", enemy '{enemy.name}' id {id}" : "")}");
     }
 
     private static void UpdateSpawn(Spawn self, int waveNumber, int spawnIndex)
@@ -274,7 +282,7 @@ public class EnemySpawnerPatch
     {
 		if (IsSceneActivation(self))
 		{
-			ActivateSceneObject(self);
+			ActivateSceneObject(self, id);
 			return;
 		}
 

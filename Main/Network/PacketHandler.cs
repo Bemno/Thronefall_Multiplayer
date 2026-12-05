@@ -230,10 +230,10 @@ public static class PacketHandler
             return;
         }
 
-        var dragon = BossSpawnRegistry.DeathStageOwner(spawn);
-        if (dragon != null)
+        var stage2 = BossSpawnRegistry.DeathStage(spawn);
+        if (stage2 != null)
         {
-            FinalBossDragonPatch.ActivateStage2(dragon);
+            FinalBossDragonPatch.ActivateStage2(stage2, packet.Position);
         }
 
         // Spawns the minion with its authoritative Identifier id and advances the Spawn's

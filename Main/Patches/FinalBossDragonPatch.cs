@@ -6,44 +6,27 @@ namespace ThronefallMP.Patches;
 // FinalBossDragon.SpawnSecondBossStage (Totend) moves and enables the stage 2 spawner, then runs its on-death wave
 // (the Corrupt King) in a tight while(!HasFinished) loop within one frame. The wave is boss-registered, so on a
 // client SpawnPatch leaves its Spawn unfinished until the host's BossSpawnPacket arrives, and that loop would never
-// end. Clients therefore only enable the stage and let the host's packet spawn the King. The host runs vanilla.
+// end. The host runs vanilla; clients do nothing here and enable the stage from the King's packet instead
+// (HandleBossSpawn), so the King never becomes active on a client before he has his network id.
 [HarmonyPatch(typeof(FinalBossDragon), "SpawnSecondBossStage")]
 internal static class FinalBossDragonPatch
 {
-    private static bool Prefix(FinalBossDragon __instance)
+    private static bool Prefix()
     {
         var network = Plugin.Instance.Network;
-        if (!network.Online || network.Server)
-        {
-            return true;
-        }
-
-        ActivateStage2(__instance);
-        return false;
+        return !network.Online || network.Server;
     }
 
-    // Vanilla's placement of the stage 2 spawner, run once. On a client the host's King packet usually arrives before
-    // the client's own copy of the dragon dies (that comes later through HpSync), so HandleBossSpawn calls this first.
-    public static void ActivateStage2(FinalBossDragon dragon)
+    // Places the stage 2 spawner where the host did and enables it, once. A no-op on the host, where vanilla
+    // SpawnSecondBossStage already enabled it before spawning the King.
+    public static void ActivateStage2(GameObject stage2, Vector3 position)
     {
-        var t = Traverse.Create(dragon);
-        var stage2 = t.Field<GameObject>("stage2SpawnerObj").Value;
-        if (stage2 == null || stage2.activeSelf)
+        if (stage2.activeSelf)
         {
             return;
         }
 
-        var spawnFrom = t.Field<Transform>("spawnFromPosition").Value;
-        var castleCenter = t.Field<Transform>("castleCenter").Value;
-        var minDistance = t.Field<float>("minDistanceStage2").Value;
-        stage2.transform.position = EnemySpawner.GetValidSpawnPointForEnemy(false, false, spawnFrom.position);
-        var offset = stage2.transform.position - castleCenter.position;
-        if (offset.magnitude < minDistance)
-        {
-            stage2.transform.position = castleCenter.position + offset.normalized * minDistance;
-            stage2.transform.position = EnemySpawner.GetValidSpawnPointForEnemy(false, false, stage2.transform.position);
-        }
-
+        stage2.transform.position = position;
         stage2.SetActive(true);
     }
 }

@@ -16,7 +16,7 @@ namespace ThronefallMP.Network;
 public static class BossSpawnRegistry
 {
     private static List<Spawn> _spawns;
-    private static readonly Dictionary<Spawn, FinalBossDragon> DragonDeathSpawns = new();
+    private static readonly Dictionary<Spawn, GameObject> DragonDeathSpawns = new();
 
     static BossSpawnRegistry()
     {
@@ -24,11 +24,12 @@ public static class BossSpawnRegistry
     }
 
     // The final dragon's on-death wave (Totend's Corrupt King) lives inside its stage 2 spawner, which has to be
-    // active before the King can be spawned on a peer.
-    public static FinalBossDragon DeathStageOwner(Spawn spawn)
+    // active before the King can be spawned on a peer. The spawner object is kept rather than the dragon: the dragon
+    // is destroyed the frame it dies, often before a client receives the King's packet.
+    public static GameObject DeathStage(Spawn spawn)
     {
         EnsureBuilt();
-        return DragonDeathSpawns.TryGetValue(spawn, out var dragon) ? dragon : null;
+        return DragonDeathSpawns.TryGetValue(spawn, out var stage) ? stage : null;
     }
 
     // Returns the deterministic index of a boss-owned Spawn, or -1 if the Spawn is not reachable
@@ -139,6 +140,7 @@ public static class BossSpawnRegistry
             }
 
             var onDeath = Traverse.Create(dragon).Field<Wave>("immediateWaveOnDeath").Value;
+            var stage2 = Traverse.Create(dragon).Field<GameObject>("stage2SpawnerObj").Value;
             if (onDeath?.spawns == null)
             {
                 continue;
@@ -147,7 +149,7 @@ public static class BossSpawnRegistry
             for (var i = 0; i < onDeath.spawns.Count; ++i)
             {
                 entries.Add((path, 1000000 + i, onDeath.spawns[i]));
-                DragonDeathSpawns[onDeath.spawns[i]] = dragon;
+                DragonDeathSpawns[onDeath.spawns[i]] = stage2;
             }
         }
 

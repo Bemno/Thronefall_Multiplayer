@@ -216,8 +216,17 @@ public class EnemySpawnerPatch
     {
 	    self.enemyPrefab.SetActive(true);
 	    Traverse.Create(self).Field<bool>("finished").Value = true;
-	    var enemy = self.enemyPrefab.GetComponentInChildren<TaggedObject>();
-	    if (enemy != null && enemy.GetComponent<Hp>() != null && enemy.GetComponent<Identifier>() == null)
+	    TaggedObject enemy = null;
+	    foreach (var tagged in self.enemyPrefab.GetComponentsInChildren<TaggedObject>())
+	    {
+		    if (tagged.Tags.Contains(TagManager.ETag.EnemyOwned) && tagged.GetComponent<Hp>() != null)
+		    {
+			    enemy = tagged;
+			    break;
+		    }
+	    }
+
+	    if (enemy != null && enemy.GetComponent<Identifier>() == null)
 	    {
 		    enemy.gameObject.AddComponent<Identifier>().SetIdentity(IdentifierType.Enemy, id);
 	    }

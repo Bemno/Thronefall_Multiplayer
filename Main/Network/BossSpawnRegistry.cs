@@ -84,6 +84,29 @@ public static class BossSpawnRegistry
             }
         }
 
+        // Freifort's Iron Castle calls in its own reinforcement waves at 75/50/25% health.
+        foreach (var spawner in Object.FindObjectsOfType<IronCastleEnemySpawning>(true))
+        {
+            var waves = Traverse.Create(spawner).Field<List<Wave>>("waves").Value;
+            if (waves == null)
+            {
+                continue;
+            }
+
+            for (var w = 0; w < waves.Count; ++w)
+            {
+                if (waves[w]?.spawns == null)
+                {
+                    continue;
+                }
+
+                for (var i = 0; i < waves[w].spawns.Count; ++i)
+                {
+                    entries.Add((Helpers.GetPath(spawner.transform), w * 1000 + i, waves[w].spawns[i]));
+                }
+            }
+        }
+
         entries.Sort((a, b) =>
         {
             var order = string.CompareOrdinal(a.path, b.path);

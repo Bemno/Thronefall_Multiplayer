@@ -203,6 +203,20 @@ public class EnemySpawnerPatch
 		return randomPointOnSpawnLine;
     }
 
+    internal static bool IsSceneActivation(Spawn self)
+    {
+	    return self.enemyPrefab != null && self.enemyPrefab.GetComponentInChildren<TaggedObject>() == null;
+    }
+
+    // Vanilla's TaggedObject-less branch of Spawn.Update: activate the scene object and finish the spawn, with no
+    // position roll, coins or buffs. Runs on every peer from the host's packet so the activation happens together.
+    private static void ActivateSceneObject(Spawn self)
+    {
+	    self.enemyPrefab.SetActive(true);
+	    Traverse.Create(self).Field<bool>("finished").Value = true;
+	    Plugin.Log.LogInfo($"Activated scene object '{self.enemyPrefab.name}'");
+    }
+
     private static void UpdateSpawn(Spawn self, int waveNumber, int spawnIndex)
     {
 	    var finished = Traverse.Create(self).Field<bool>("finished");
@@ -219,7 +233,12 @@ public class EnemySpawnerPatch
 		}
 
 		waitBeforeNextSpawn.Value = self.interval;
-		var randomPointOnSpawnLine = RollSpawnPosition(self);
+		// Boss waves also "spawn" plain scene objects with no TaggedObject (Moorweg's final wave: the intro camera
+		// animation, a screen shake and an empty delay before Elara herself). Rolling a position for them threw,
+		// they never finished, so the wave never ended and killing the boss did not bring dawn or victory.
+		var randomPointOnSpawnLine = IsSceneActivation(self)
+			? self.enemyPrefab.transform.position
+			: RollSpawnPosition(self);
 
 		var coins = 0;
 		var spawnedUnits = Traverse.Create(self).Field<int>("spawnedUnits");
@@ -253,8 +272,17 @@ public class EnemySpawnerPatch
     // Spawn.Update: 1 for Ghostqueen, the private wave's difficultyMulti for KeyframedBoss).
     public static void SpawnEnemy(Spawn self, float difficultyMulti, Vector3 position, ushort id, int coins, bool elite)
     {
+		if (IsSceneActivation(self))
+		{
+			ActivateSceneObject(self);
+			return;
+		}
+
 		GameObject gameObject;
-		if (self.spawnLine == self.enemyPrefab.transform)
+		// Vanilla's test for an enemy placed in the level (activate it in place). Checking spawnLine == own transform
+		// missed bosses whose spawn line is a child (Freifort's Iron Castle, Sturmklamm's Eldermoles): an inactive
+		// clone was instantiated instead, the wave counted it as spawned and the final night ended in instant victory.
+		if (self.enemyPrefab.scene.isLoaded)
 		{
 			gameObject = self.enemyPrefab;
 			gameObject.SetActive(true);

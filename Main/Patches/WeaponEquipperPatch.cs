@@ -51,21 +51,14 @@ public static class WeaponEquipperPatch
     private static void ApplyCooldownPerks(PlayerInteraction interaction)
     {
         var perks = PerkManager.instance;
-        if (perks.LightMaterialsEquipped && interaction.AutoAttack != null)
+        if (perks.LightMaterialsEquipped)
         {
-            interaction.AutoAttack.cooldownTime *= perks.lightMaterialsCooldownMulti;
+            PawnCooldowns.AutoAttack(interaction, perks.lightMaterialsCooldownMulti);
         }
 
-        if (perks.SpellScrollActive && interaction.ManualAttack != null)
+        if (perks.SpellScrollActive)
         {
-            if (interaction.ManualAttack is StabMA stab)
-            {
-                stab.maximumCooldownTime *= perks.spellScrollActiveCooldownMulti;
-            }
-            else
-            {
-                interaction.ManualAttack.cooldownTime *= perks.spellScrollActiveCooldownMulti;
-            }
+            PawnCooldowns.ManualAttack(interaction, perks.spellScrollActiveCooldownMulti);
         }
     }
 }

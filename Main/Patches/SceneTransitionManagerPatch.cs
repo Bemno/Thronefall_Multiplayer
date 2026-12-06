@@ -108,9 +108,22 @@ public static class SceneTransitionManagerPatch
 
             var gameplayScene = Traverse.Create(SceneTransitionManager.instance).Field<string>("comingFromGameplayScene");
             gameplayScene.Value = from;
+            // TransitionFromNullToLevel remembers the active scene as the level select to return to, or the base one when
+            // the active scene is a level (a restart), so after a restarted Craaghelm level the end screen went to the
+            // base game's map. Keep the remembered one unless we are leaving a level select.
+            var levelSelect = Traverse.Create(SceneTransitionManager.instance).Field<string>("currentlevelSelectScene");
+            var remembered = levelSelect.Value;
             _transitionHookEnabled = false;
             SceneTransitionManager.instance.TransitionFromNullToLevel(to);
             _transitionHookEnabled = true;
+            if (DlcOwnership.IsLevelSelect(to))
+            {
+                levelSelect.Value = to;
+            }
+            else if (!DlcOwnership.IsLevelSelect(SceneManager.GetActiveScene().name) && !string.IsNullOrEmpty(remembered))
+            {
+                levelSelect.Value = remembered;
+            }
         }
     }
 

@@ -51,7 +51,8 @@ public class LevelDataSync : BaseSync
         foreach (var item in PerkManager.instance.CurrentlyEquipped)
         {
             var equipment = Equip.Convert(item.name);
-            if (equipment is Equipment.LongBow or Equipment.LightSpear or Equipment.HeavySword)
+            // Weapons are per player (PlayerData); the host's own must not reach the clients as a shared perk.
+            if (Equip.Weapons.Contains(equipment))
             {
                 continue;
             }
@@ -191,6 +192,16 @@ public class LevelDataSync : BaseSync
             if (pick.Value != Equipment.Invalid && !_activeRequest.SelectedWeapons.ContainsKey(pick.Key))
             {
                 _activeRequest.SelectedWeapons[pick.Key] = pick.Value;
+            }
+        }
+
+        if (Equip.LevelHasNoWeapon(LevelProgressManager.instance.GetLevelInfoFromSceneName(packet.To)))
+        {
+            // Nobody gets a weapon there; Invalid makes every peer destroy its weapon equippers like vanilla does.
+            _activeRequest.SelectedWeapons.Clear();
+            foreach (var player in Plugin.Instance.PlayerManager.GetAllPlayers())
+            {
+                _activeRequest.SelectedWeapons[player.Id] = Equipment.Invalid;
             }
         }
 

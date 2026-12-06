@@ -194,6 +194,16 @@ public class LevelDataSync : BaseSync
             }
         }
 
+        if (Equip.LevelHasNoWeapon(LevelProgressManager.instance.GetLevelInfoFromSceneName(packet.To)))
+        {
+            // Nobody gets a weapon there; Invalid makes every peer destroy its weapon equippers like vanilla does.
+            _activeRequest.SelectedWeapons.Clear();
+            foreach (var player in Plugin.Instance.PlayerManager.GetAllPlayers())
+            {
+                _activeRequest.SelectedWeapons[player.Id] = Equipment.Invalid;
+            }
+        }
+
         var allPicked = Plugin.Instance.PlayerManager.GetAllPlayers()
             .All(p => _activeRequest.SelectedWeapons.ContainsKey(p.Id));
         if (!allPicked)

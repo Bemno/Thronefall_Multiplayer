@@ -135,7 +135,12 @@ public static class Equip
         Equipment.CursedBlowpipe,
         Equipment.FalchionAndTrap,
     };
-    
+
+    // Some bonus modes fix the loadout without a weapon ("Just the Way They Are"): vanilla starts them weaponless
+    // and the loadout grid offers no pick, so the mod must not wait for one.
+    public static bool LevelHasNoWeapon(LevelInfo info) =>
+        info != null && info.HasFixedLoadout && !info.fixedLoadout.Exists(e => e is EquippableWeapon);
+
     private static readonly Dictionary<string, Equipment> NameToEquip = new()
     {
         { "", Equipment.Invalid },

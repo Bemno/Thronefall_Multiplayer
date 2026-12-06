@@ -1,4 +1,5 @@
-﻿using HarmonyLib;
+﻿using System.Collections.Generic;
+using HarmonyLib;
 using MPUIKIT;
 using Steamworks;
 using ThronefallMP.Components;
@@ -132,11 +133,14 @@ public class WeaponDialog : BaseUI
             );
         }
 
-        var bow = AddWeaponIcon(weapons, Equipment.LongBow).GetComponent<Selectable>();
-        var spear = AddWeaponIcon(weapons, Equipment.LightSpear).GetComponent<Selectable>();
-        var sword = AddWeaponIcon(weapons, Equipment.HeavySword).GetComponent<Selectable>();
-        
-        _selectedEquipment = Equipment.LongBow;
+        var choices = SelectableWeapons();
+        var icons = new List<Selectable>();
+        foreach (var choice in choices)
+        {
+            icons.Add(AddWeaponIcon(weapons, choice).GetComponent<Selectable>());
+        }
+
+        _selectedEquipment = choices[0];
         OnWeaponChanged?.Invoke();
 
         var buttons = UIHelper.CreateUIObject("buttons", panel);
@@ -183,14 +187,59 @@ public class WeaponDialog : BaseUI
             Destroy(gameObject);
         };
 
-        bow.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnLeft = sword, selectOnRight = spear, selectOnDown = _button.Button };
-        sword.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnLeft = spear, selectOnRight = bow, selectOnDown = _button.Button };
-        spear.navigation = new Navigation { mode = Navigation.Mode.Explicit, selectOnLeft = bow, selectOnRight = sword, selectOnDown = _button.Button };
-        _button.NavUp = sword;
+        for (var i = 0; i < icons.Count; ++i)
+        {
+            icons[i].navigation = new Navigation
+            {
+                mode = Navigation.Mode.Explicit,
+                selectOnLeft = icons[(i + icons.Count - 1) % icons.Count],
+                selectOnRight = icons[(i + 1) % icons.Count],
+                selectOnDown = _button.Button
+            };
+        }
+        _button.NavUp = icons[icons.Count - 1];
         
         _button.Button.Select();
         
         LayoutRebuilder.ForceRebuildLayoutImmediate(panelBorders.GetComponent<RectTransform>());
+    }
+
+    // The weapons of the current content pack that can be picked; the base game's three were offered in Craaghelm too,
+    // where none of them exists and the host replaced every pick with the same weapon.
+    private static List<Equipment> SelectableWeapons()
+    {
+        var result = new List<Equipment>();
+        var pack = Equippable.CurrentContentPack;
+        foreach (var equippable in PerkManager.instance.allEquippables)
+        {
+            if (equippable is not EquippableWeapon || !equippable.IsAvailableInContentPack(pack))
+            {
+                continue;
+            }
+
+            bool unlocked;
+            try
+            {
+                unlocked = equippable.IsUnlocked;
+            }
+            catch (System.Exception)
+            {
+                unlocked = false;
+            }
+
+            var equipment = Equip.Convert(equippable);
+            if (unlocked && equipment != Equipment.Invalid && !result.Contains(equipment))
+            {
+                result.Add(equipment);
+            }
+        }
+
+        if (result.Count == 0)
+        {
+            result.AddRange(new[] { Equipment.LongBow, Equipment.LightSpear, Equipment.HeavySword });
+        }
+
+        return result;
     }
 
     private GameObject AddWeaponIcon(GameObject parent, Equipment equipment)

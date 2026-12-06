@@ -137,7 +137,15 @@ public static class BuildSlotPatch
             // We happened to get here because we finished our choice after handling a ConfirmBuildPacket
             return;
         }
-        
+
+        if (self.GetComponent<Identifier>() == null)
+        {
+            // Ids are assigned at the end of the scene's first frame. Builds before that come from level-start scripts
+            // (AncientShrinePerk builds every shrine for free) that run identically on every peer, so build locally.
+            original(self, choice);
+            return;
+        }
+
         if (!_disableNetworkHook && choice != null && self.ActivatorUpgradesThis && !Plugin.Instance.Network.Server)
         {
             // Part of a group (wall pieces) that vanilla builds together with its activator. Only the activator is

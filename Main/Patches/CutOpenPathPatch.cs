@@ -10,29 +10,38 @@ namespace ThronefallMP.Patches;
 
 // Craaghelm's coin-paid path toggles (cutting a Dwarven Bridge) only switched the path on the machine of the player
 // who paid: the host, which runs the enemies' pathing, kept the old path, and its shared gold was never charged.
+// The host decides: a client's toggle is a request the host accepts (charging the gold) or refuses, and every peer,
+// the payer included, takes the state the host broadcasts.
 [HarmonyPatch(typeof(CutOpenPathInteractor), "ToggleComplete")]
 internal static class CutOpenPathPatch
 {
-    private static void Postfix(CutOpenPathInteractor __instance)
+    private static bool Prefix(CutOpenPathInteractor __instance)
+    {
+        if (!Plugin.Instance.Network.Online || __instance.CanBeInteractedWith)
+        {
+            return true;
+        }
+
+        // Another player toggled it while this hold was filling (once per day): give the coins back instead.
+        var traverse = Traverse.Create(__instance);
+        traverse.Field<CostDisplay>("costDisplay").Value.CancelFill(PlayerInteraction.instance);
+        traverse.Field<bool>("interactionComplete").Value = true;
+        return false;
+    }
+
+    private static void Postfix(CutOpenPathInteractor __instance, bool __runOriginal)
     {
         var network = Plugin.Instance.Network;
-        if (!network.Online)
+        if (!__runOriginal || !network.Online)
         {
             return;
         }
 
         var index = All().IndexOf(__instance);
-        if (index < 0)
+        if (index >= 0)
         {
-            return;
+            network.Send(StatePacket(__instance, (ushort)index, Plugin.Instance.PlayerManager.LocalId));
         }
-
-        network.Send(new TogglePathPacket
-        {
-            PlayerID = Plugin.Instance.PlayerManager.LocalId,
-            Index = (ushort)index,
-            Opened = Traverse.Create(__instance).Field<bool>("pathOpened").Value
-        });
     }
 
     public static void Handle(CSteamID sender, TogglePathPacket packet)
@@ -44,36 +53,58 @@ internal static class CutOpenPathPatch
         }
 
         var interactor = all[packet.Index];
+        var traverse = Traverse.Create(interactor);
         var network = Plugin.Instance.Network;
         if (network.Server)
         {
-            GlobalData.Balance -= Traverse.Create(interactor).Field<int>("toggleCost").Value;
-            network.Send(packet);
-        }
-        else if (packet.PlayerID == Plugin.Instance.PlayerManager.LocalId)
-        {
-            GlobalData.LocalBalanceDelta = 0;
+            var cost = traverse.Field<int>("toggleCost").Value;
+            if (traverse.Field<bool>("pathOpened").Value != packet.Opened && interactor.CanBeInteractedWith &&
+                GlobalData.Balance >= cost)
+            {
+                GlobalData.Balance -= cost;
+                SetState(interactor, packet.Opened, true);
+            }
+
+            network.Send(StatePacket(interactor, packet.Index, packet.PlayerID));
             return;
         }
 
-        SetState(interactor, packet.Opened);
+        if (packet.PlayerID == Plugin.Instance.PlayerManager.LocalId)
+        {
+            // Our prediction spent the coins locally; the host's balance now holds the charge, or no charge if it
+            // refused.
+            GlobalData.LocalBalanceDelta += traverse.Field<int>("toggleCost").Value;
+        }
+
+        SetState(interactor, packet.Opened, packet.ToggledToday);
     }
 
-    private static void SetState(CutOpenPathInteractor interactor, bool opened)
+    private static TogglePathPacket StatePacket(CutOpenPathInteractor interactor, ushort index, ushort player)
     {
         var traverse = Traverse.Create(interactor);
-        if (traverse.Field<bool>("pathOpened").Value == opened)
+        return new TogglePathPacket
         {
-            traverse.Field<bool>("wasToggledThisDay").Value = true;
-            return;
+            PlayerID = player,
+            Index = index,
+            Opened = traverse.Field<bool>("pathOpened").Value,
+            ToggledToday = traverse.Field<bool>("wasToggledThisDay").Value
+        };
+    }
+
+    private static void SetState(CutOpenPathInteractor interactor, bool opened, bool toggledToday)
+    {
+        var traverse = Traverse.Create(interactor);
+        if (traverse.Field<bool>("pathOpened").Value != opened)
+        {
+            traverse.Method("ToggleCutPath").GetValue();
+            traverse.Field<UnityEvent<bool>>("pathStateChanged").Value?.Invoke(traverse.Field<bool>("pathOpened").Value);
+            if (TooltipManager.instance != null)
+            {
+                TooltipManager.instance.SetInteractorRefreshFlag();
+            }
         }
 
-        traverse.Method("ToggleCutPath").GetValue();
-        traverse.Field<UnityEvent<bool>>("pathStateChanged").Value?.Invoke(traverse.Field<bool>("pathOpened").Value);
-        if (TooltipManager.instance != null)
-        {
-            TooltipManager.instance.SetInteractorRefreshFlag();
-        }
+        traverse.Field<bool>("wasToggledThisDay").Value = toggledToday;
     }
 
     // Same order on every peer: by hierarchy position, not FindObjectsOfType's.

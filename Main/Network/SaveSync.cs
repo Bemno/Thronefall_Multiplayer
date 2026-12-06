@@ -198,10 +198,24 @@ public class SaveSync : MonoBehaviour
                 return;
             }
 
+            if (MatchSaveLoadHandler.OverwriteCurrentSave)
+            {
+                // Fresh start / Start Over: vanilla ignores CurrentSave anyway.
+                return;
+            }
+
             var map = __instance.gameObject.scene.name;
             if (HostSaves.ContainsKey(map))
             {
+                // Deserializing applies the save's loadout to PerkManager; the loadout already came from the host's
+                // level sync, so keep it.
+                var equipped = new List<Equippable>(PerkManager.instance.CurrentlyEquipped);
                 MatchSaveLoadHandler.TryLoadRun(map);
+                PerkManager.ClearAllEquipped();
+                foreach (var item in equipped)
+                {
+                    PerkManager.SetEquipped(item, true);
+                }
             }
             else
             {

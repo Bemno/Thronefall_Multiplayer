@@ -104,8 +104,9 @@ public static class SceneTransitionManagerPatch
             if (UIFrameManager.instance != null)
             {
                 // An open loadout grid (the host pressed Start while ours was open) would revert the loadout just
-                // applied from the host's SyncLevelDataPacket when closed; lock it in first.
-                UI.LoadoutFrames.CloseAllPopupFrames();
+                // applied from the host's SyncLevelDataPacket when closed; lock it in first. CloseAllFrames then
+                // drops the frame stack without re-showing level select (its OnShow reloads the save's loadout).
+                UI.LoadoutFrames.LockInActiveGrid();
                 UIFrameManager.instance.CloseAllFrames();
             }
 

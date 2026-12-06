@@ -310,6 +310,12 @@ public class LevelDataSync : BaseSync
                 MatchSaveLoadHandler.OverwriteCurrentSave = true;
                 SaveSync.ForgetHostSave(packet.Level);
             }
+            else if (!DlcOwnership.IsLevelSelect(packet.Level))
+            {
+                // The host continues: a flag left set by an earlier fresh start that never reached a dawn save
+                // would make this client skip the host's save.
+                MatchSaveLoadHandler.OverwriteCurrentSave = false;
+            }
             SceneTransitionManagerPatch.Transition(packet.Level, SceneTransitionManagerPatch.CurrentScene);
         }
     }

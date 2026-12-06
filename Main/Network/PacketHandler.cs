@@ -502,19 +502,37 @@ public static class PacketHandler
 
         foreach (var equippable in PerkManager.instance.allEquippables)
         {
-            if (!equippable.IsUnlocked)
+            var equipment = Equip.Convert(equippable.name);
+            if (equipment == Equipment.Invalid)
             {
                 continue;
             }
 
-            var equipment = Equip.Convert(equippable.name);
-            if (equipment != Equipment.Invalid)
+            if (UnlockedIn(equippable, Equippable.ContentPack.BaseGame))
             {
                 packet.Unlocks.Add(equipment);
+            }
+
+            if (UnlockedIn(equippable, Equippable.ContentPack.DLC_Craaghelm))
+            {
+                packet.CraaghelmUnlocks.Add(equipment);
             }
         }
 
         return packet;
+    }
+
+    private static bool UnlockedIn(Equippable equippable, Equippable.ContentPack pack)
+    {
+        try
+        {
+            return equippable.IsUnlockedInContentPack(pack);
+        }
+        catch (System.Exception)
+        {
+            // A required level the host's install does not have (no DLC).
+            return false;
+        }
     }
 
     private static void HandleHostUnlocks(SteamNetworkingIdentity sender, BasePacket ipacket)
@@ -525,12 +543,20 @@ public static class PacketHandler
         }
 
         var packet = (HostUnlocksPacket)ipacket;
-        HostUnlocks.Session.Clear();
+        HostUnlocks.Reset();
         foreach (var equipment in packet.Unlocks)
         {
             if (equipment != Equipment.Invalid)
             {
                 HostUnlocks.Session.Add(equipment);
+            }
+        }
+
+        foreach (var equipment in packet.CraaghelmUnlocks)
+        {
+            if (equipment != Equipment.Invalid)
+            {
+                HostUnlocks.CraaghelmSession.Add(equipment);
             }
         }
 

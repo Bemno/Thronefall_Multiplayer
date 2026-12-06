@@ -204,6 +204,12 @@ public class LoadoutWatcher : MonoBehaviour
         var info = LevelInteractor.lastActiveLevelInfo;
         if (info != null)
         {
+            if (network.Server)
+            {
+                // The join-time list goes stale as the host unlocks more during the session.
+                network.Send(PacketHandler.BuildHostUnlocksPacket());
+            }
+
             network.Send(new LoadoutOpenPacket { Scene = info.sceneName });
         }
     }

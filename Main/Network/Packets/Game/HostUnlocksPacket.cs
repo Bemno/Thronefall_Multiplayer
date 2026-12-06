@@ -2,33 +2,47 @@ using System.Collections.Generic;
 
 namespace ThronefallMP.Network.Packets.Game;
 
-// Server -> client: the host's unlocked equipment list. The client uses this purely to make items selectable
-// in the shared loadout UI for the current session; nothing is persisted to the joining player's save.
+// Server -> client: the host's unlocked equipment, per content pack (Craaghelm has its own progression, so the base
+// game's unlocks must not open its items). The client uses this purely to make items selectable in the shared loadout
+// UI for the current session; nothing is persisted to the joining player's save.
 public class HostUnlocksPacket : BasePacket
 {
     public const PacketId PacketID = PacketId.HostUnlocks;
 
     public List<Equipment> Unlocks = new();
+    public List<Equipment> CraaghelmUnlocks = new();
 
     public override PacketId TypeID => PacketID;
     public override Channel Channel => Channel.Game;
 
     public override void Send(Buffer writer)
     {
-        writer.Write((byte)Unlocks.Count);
-        foreach (var unlock in Unlocks)
+        Write(writer, Unlocks);
+        Write(writer, CraaghelmUnlocks);
+    }
+
+    public override void Receive(Buffer reader)
+    {
+        Read(reader, Unlocks);
+        Read(reader, CraaghelmUnlocks);
+    }
+
+    private static void Write(Buffer writer, List<Equipment> list)
+    {
+        writer.Write((byte)list.Count);
+        foreach (var unlock in list)
         {
             writer.Write(unlock);
         }
     }
 
-    public override void Receive(Buffer reader)
+    private static void Read(Buffer reader, List<Equipment> list)
     {
         var count = reader.ReadByte();
-        Unlocks.Clear();
+        list.Clear();
         for (var i = 0; i < count; ++i)
         {
-            Unlocks.Add(reader.ReadEquipment());
+            list.Add(reader.ReadEquipment());
         }
     }
 }

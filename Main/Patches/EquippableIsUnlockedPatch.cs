@@ -27,7 +27,7 @@ public static class EquippableIsUnlockedPatch
         }
 
         var equipment = Equip.Convert(__instance.name);
-        if (equipment != Equipment.Invalid && HostUnlocks.Session.Contains(equipment))
+        if (equipment != Equipment.Invalid && HostUnlocks.Contains(equipment))
         {
             __result = true;
         }

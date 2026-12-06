@@ -284,6 +284,12 @@ public static class PacketHandler
             return;
         }
 
+        if (Plugin.Instance.Network.Server)
+        {
+            // A client-opened popup never reaches the host's own open broadcast; refresh the unlocks here too.
+            Plugin.Instance.Network.Send(BuildHostUnlocksPacket());
+        }
+
         // Find the interactors by scanning the scene rather than via LevelSelectManager.instance.
         // On a client that joined through the mod's networked transition that singleton is NULL (its
         // Awake never ran), which silently broke remote auto-open for the whole life of the feature —

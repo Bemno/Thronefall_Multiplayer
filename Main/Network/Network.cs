@@ -236,7 +236,7 @@ public class Network : MonoBehaviour
         ProgressSync.Push();
 
         var unlocks = PacketHandler.BuildHostUnlocksPacket();
-        if (unlocks.Unlocks.Count > 0)
+        if (unlocks.Unlocks.Count > 0 || unlocks.CraaghelmUnlocks.Count > 0)
         {
             var sid = new SteamNetworkingIdentity();
             sid.SetSteamID(id);

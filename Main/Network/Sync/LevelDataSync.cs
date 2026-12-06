@@ -51,7 +51,8 @@ public class LevelDataSync : BaseSync
         foreach (var item in PerkManager.instance.CurrentlyEquipped)
         {
             var equipment = Equip.Convert(item.name);
-            if (equipment is Equipment.LongBow or Equipment.LightSpear or Equipment.HeavySword)
+            // Weapons are per player (PlayerData); the host's own must not reach the clients as a shared perk.
+            if (Equip.Weapons.Contains(equipment))
             {
                 continue;
             }
@@ -194,6 +195,16 @@ public class LevelDataSync : BaseSync
             }
         }
 
+        if (Equip.LevelHasNoWeapon(LevelProgressManager.instance.GetLevelInfoFromSceneName(packet.To)))
+        {
+            // Nobody gets a weapon there; Invalid makes every peer destroy its weapon equippers like vanilla does.
+            _activeRequest.SelectedWeapons.Clear();
+            foreach (var player in Plugin.Instance.PlayerManager.GetAllPlayers())
+            {
+                _activeRequest.SelectedWeapons[player.Id] = Equipment.Invalid;
+            }
+        }
+
         var allPicked = Plugin.Instance.PlayerManager.GetAllPlayers()
             .All(p => _activeRequest.SelectedWeapons.ContainsKey(p.Id));
         if (!allPicked)
@@ -260,7 +271,8 @@ public class LevelDataSync : BaseSync
                 continue;
             }
 
-            player.Weapon = weapon.Value;
+            player.Weapon = UsableWeapon(weapon.Value, _activeRequest.To);
+            Plugin.Log.LogInfo($"Player {player.Id} enters '{_activeRequest.To}' with {(int)player.Weapon} = {Equip.Convert(player.Weapon)?.name}");
             if (player.Id == Plugin.Instance.PlayerManager.LocalId)
             {
                 Equip.EquipEquipment(player.Weapon);
@@ -269,6 +281,52 @@ public class LevelDataSync : BaseSync
 
         SceneTransitionManagerPatch.Transition(_activeRequest.To, _activeRequest.From);
         _activeRequest = null;
+    }
+
+    // A pick left over from the other content pack (a base game weapon in Craaghelm, e.g. a client's stale pick when the
+    // run was continued without the grid) has no equipper on that pack's pawn, so the player entered unarmed: no
+    // active, no passive. Fall back to the first weapon of the level's pack that the host has unlocked.
+    private static Equipment UsableWeapon(Equipment weapon, string level)
+    {
+        // Only Craaghelm is checked: base game equippables may predate the content pack field.
+        if (weapon == Equipment.Invalid || !DlcConfiguration.IsDlcMap(IDlcProvider.DlcId.CRAAGHELM, level))
+        {
+            return weapon;
+        }
+
+        const Equippable.ContentPack pack = Equippable.ContentPack.DLC_Craaghelm;
+        var equippable = Equip.Convert(weapon);
+        if (equippable != null && equippable.IsAvailableInContentPack(pack))
+        {
+            return weapon;
+        }
+
+        foreach (var candidate in PerkManager.instance.allEquippables)
+        {
+            if (candidate is EquippableWeapon && candidate.IsAvailableInContentPack(pack) && UnlockedIn(candidate, pack))
+            {
+                var replacement = Equip.Convert(candidate);
+                if (replacement != Equipment.Invalid)
+                {
+                    Plugin.Log.LogWarning($"Weapon {equippable?.name} is not in {pack}, using {candidate.name}");
+                    return replacement;
+                }
+            }
+        }
+
+        return weapon;
+    }
+
+    private static bool UnlockedIn(Equippable equippable, Equippable.ContentPack pack)
+    {
+        try
+        {
+            return equippable.IsUnlockedInContentPack(pack);
+        }
+        catch (System.Exception)
+        {
+            return false;
+        }
     }
 
     private static void HandleSyncPacket(SyncLevelDataPacket packet)
@@ -298,6 +356,12 @@ public class LevelDataSync : BaseSync
                 // client then loaded its own stale copy of the old run.
                 MatchSaveLoadHandler.OverwriteCurrentSave = true;
                 SaveSync.ForgetHostSave(packet.Level);
+            }
+            else if (!DlcOwnership.IsLevelSelect(packet.Level))
+            {
+                // The host continues: a flag left set by an earlier fresh start that never reached a dawn save
+                // would make this client skip the host's save.
+                MatchSaveLoadHandler.OverwriteCurrentSave = false;
             }
             SceneTransitionManagerPatch.Transition(packet.Level, SceneTransitionManagerPatch.CurrentScene);
         }

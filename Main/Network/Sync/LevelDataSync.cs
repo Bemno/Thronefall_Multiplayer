@@ -51,7 +51,8 @@ public class LevelDataSync : BaseSync
         foreach (var item in PerkManager.instance.CurrentlyEquipped)
         {
             var equipment = Equip.Convert(item.name);
-            if (equipment is Equipment.LongBow or Equipment.LightSpear or Equipment.HeavySword)
+            // Weapons are per player (PlayerData); the host's own must not reach the clients as a shared perk.
+            if (Equip.Weapons.Contains(equipment))
             {
                 continue;
             }

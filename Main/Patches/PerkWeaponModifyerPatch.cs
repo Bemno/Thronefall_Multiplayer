@@ -15,7 +15,7 @@ public static class PerkWeaponModifyerPatch
     private static void Start(On.PerkWeaponModifyer.orig_Start original, PerkWeaponModifyer self)
     {
         var equipment = Equip.Convert(self.requiredPerk);
-        if (!Equip.Weapons.Contains(equipment))
+        if (!Plugin.Instance.Network.Online || !Equip.Weapons.Contains(equipment))
         {
             original(self);
             return;

@@ -339,9 +339,14 @@ public static class PacketHandler
                 return;
             }
 
-            // Replicate vanilla LevelInteractor.InteractionBegin for this level.
+            // Replicate vanilla LevelInteractor.InteractionBegin for this level. A bonus mode goes through its mode
+            // picker first, as BonusLevelInteractor.InteractionBegin does, so Back returns to the picker.
             LoadoutState.RemoteOpenPending = true;
             SelectLevel(info, bonus);
+            if (bonus != null)
+            {
+                UIFrameManager.TryOpenBonusLevelSelect();
+            }
             UIFrameManager.ForceOpenLevelSelect();
             if (!LoadoutFrames.PopupOpen)
             {

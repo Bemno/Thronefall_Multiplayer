@@ -15,8 +15,9 @@ public static class WeaponEquipperPatch
     // weapon, not only the three basic ones.
     private static void Start(On.WeaponEquipper.orig_Start original, WeaponEquipper self)
     {
+        // Offline there is no weapon sync and Player.Weapon keeps its default; the loadout is vanilla's own.
         var equipment = Equip.Convert(self.requiredWeapon);
-        if (!Equip.Weapons.Contains(equipment))
+        if (!Plugin.Instance.Network.Online || !Equip.Weapons.Contains(equipment))
         {
             original(self);
             return;

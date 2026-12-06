@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using HarmonyLib;
 using Steamworks;
 using ThronefallMP.Components;
@@ -103,6 +103,9 @@ public static class SceneTransitionManagerPatch
             // Peers that did not press the button still show the After Match (Defeat/Victory) frame otherwise.
             if (UIFrameManager.instance != null)
             {
+                // An open loadout grid (the host pressed Start while ours was open) would revert the loadout just
+                // applied from the host's SyncLevelDataPacket when closed; lock it in first.
+                UI.LoadoutFrames.CloseAllPopupFrames();
                 UIFrameManager.instance.CloseAllFrames();
             }
 

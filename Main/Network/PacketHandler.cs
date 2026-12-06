@@ -65,6 +65,7 @@ public enum PacketId
     HostUnlocks,
     BoostBuilding,
     DeathSpawn,
+    TogglePath,
 }
 
 public static class PacketHandler
@@ -100,6 +101,7 @@ public static class PacketHandler
         { CommandHoldPositionPacket.PacketID, HandleCommandHoldPosition },
         { ConfirmBuildPacket.PacketID, HandleConfirmBuild },
         { BoostBuildingPacket.PacketID, (sender, packet) => BuildingBoostPatch.Handle(sender.GetSteamID(), (BoostBuildingPacket)packet) },
+        { TogglePathPacket.PacketID, (sender, packet) => CutOpenPathPatch.Handle(sender.GetSteamID(), (TogglePathPacket)packet) },
         { ManualAttackPacket.PacketID, HandleManualAttack },
     };
 

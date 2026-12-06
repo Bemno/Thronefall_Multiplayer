@@ -610,6 +610,7 @@ public class Network : MonoBehaviour
         { CommandHoldPositionPacket.PacketID, typeof(CommandHoldPositionPacket) },
         { ConfirmBuildPacket.PacketID, typeof(ConfirmBuildPacket) },
         { BoostBuildingPacket.PacketID, typeof(BoostBuildingPacket) },
+        { TogglePathPacket.PacketID, typeof(TogglePathPacket) },
         { DeathSpawnPacket.PacketID, typeof(DeathSpawnPacket) },
         { ManualAttackPacket.PacketID, typeof(ManualAttackPacket) },
     };

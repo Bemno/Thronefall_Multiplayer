@@ -146,6 +146,14 @@ public static class BuildSlotPatch
             return;
         }
 
+        if (!_disableNetworkHook && choice != null && !Plugin.Instance.Network.Server &&
+            Traverse.Create(self).Field<PlayerInteraction>("playerInteractionSelected").Value == null)
+        {
+            // A free build scripted by a perk (Outpost towers, Builders' Guild houses) with no player behind it. The
+            // host runs the same script and confirms the build; a request from here would be charged as a purchase.
+            return;
+        }
+
         if (!_disableNetworkHook && choice != null && self.ActivatorUpgradesThis && !Plugin.Instance.Network.Server)
         {
             // Part of a group (wall pieces) that vanilla builds together with its activator. Only the activator is

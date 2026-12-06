@@ -40,6 +40,11 @@ public static class LevelStartGatePatch
             return true;
         }
 
+        if (Equip.LevelHasNoWeapon(LevelInteractor.lastActiveLevelInfo))
+        {
+            return true;
+        }
+
         foreach (var player in Plugin.Instance.PlayerManager.GetAllPlayers())
         {
             LoadoutState.WeaponPicks.TryGetValue(player.Id, out var pick);

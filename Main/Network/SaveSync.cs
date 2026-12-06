@@ -185,6 +185,61 @@ public class SaveSync : MonoBehaviour
         }
     }
 
+    // Vanilla loads CurrentSave only when the level popup opens (LevelSelectUIFrameHelper), and the host sends its save
+    // only once the level is requested, after that. A client could thus enter with its own stale save, or none, while
+    // the host resumed its run. Reload from the host's copy right before the scene applies the save.
+    [HarmonyPatch(typeof(LocalMatchSaveLoad), "TryLoad")]
+    public static class LocalTryLoadPatch
+    {
+        private static void Prefix(LocalMatchSaveLoad __instance)
+        {
+            if (!IsClient || LocalGamestate.SelectedGameMode == LocalGamestate.GameMode.EternalTrial)
+            {
+                return;
+            }
+
+            if (MatchSaveLoadHandler.OverwriteCurrentSave)
+            {
+                // Fresh start / Start Over: vanilla ignores CurrentSave anyway.
+                return;
+            }
+
+            var map = __instance.gameObject.scene.name;
+            if (HostSaves.ContainsKey(map))
+            {
+                // Deserializing applies the save's loadout to PerkManager; the loadout already came from the host's
+                // level sync, so keep it.
+                var equipped = new List<Equippable>(PerkManager.instance.CurrentlyEquipped);
+                MatchSaveLoadHandler.TryLoadRun(map);
+                PerkManager.ClearAllEquipped();
+                foreach (var item in equipped)
+                {
+                    PerkManager.SetEquipped(item, true);
+                }
+            }
+            else
+            {
+                Plugin.Log.LogWarning($"SaveSync> host save for {map} not here yet, keeping the loaded one");
+            }
+        }
+    }
+
+    // Retry Last Day re-applies CurrentSave's loadout, but a client's in-memory save is the one it entered the level
+    // with (a fresh run's is empty: clients never write saves), so a client's retry stripped the run's perks and the
+    // host adopted that. Use the host's latest dawn save instead.
+    [HarmonyPatch(typeof(EndscreenRetryHelper), nameof(EndscreenRetryHelper.RestartLastDay))]
+    public static class RestartLastDayPatch
+    {
+        private static void Prefix()
+        {
+            var map = Traverse.Create(typeof(MatchSaveLoadHandler)).Field<string>("currentMap").Value;
+            if (IsClient && !string.IsNullOrEmpty(map) && HostSaves.TryGetValue(map, out var json) && json != null)
+            {
+                MatchSaveLoadHandler.TryLoadRun(map);
+            }
+        }
+    }
+
     [HarmonyPatch(typeof(MatchSaveLoadHandler), nameof(MatchSaveLoadHandler.SaveRun))]
     public static class SaveRunPatch
     {

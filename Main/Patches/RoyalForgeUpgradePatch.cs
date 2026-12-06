@@ -119,11 +119,11 @@ internal static class PacifistPactPatch
             hp.Heal(float.MaxValue);
         }
 
-        // Machine-wide regen multiplier: once per machine, from the local pawn's pact.
-        var data = pact.GetComponentInParent<PlayerNetworkData>();
-        if (data == null || data.IsLocal)
+        // Every pawn has its own PlayerUpgradeManager, and its PlayerHpRegen reads that one.
+        var upgrades = pact.GetComponentInParent<PlayerUpgradeManager>();
+        if (upgrades != null)
         {
-            PlayerUpgradeManager.instance.PlayerHealthRegenerationMultiplyer *= perks.pacifistHpMulti;
+            upgrades.PlayerHealthRegenerationMultiplyer *= perks.pacifistHpMulti;
         }
 
         Object.Destroy(pact);

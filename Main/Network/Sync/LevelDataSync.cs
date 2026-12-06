@@ -271,7 +271,8 @@ public class LevelDataSync : BaseSync
                 continue;
             }
 
-            player.Weapon = weapon.Value;
+            player.Weapon = UsableWeapon(weapon.Value, _activeRequest.To);
+            Plugin.Log.LogInfo($"Player {player.Id} enters '{_activeRequest.To}' with {(int)player.Weapon} = {Equip.Convert(player.Weapon)?.name}");
             if (player.Id == Plugin.Instance.PlayerManager.LocalId)
             {
                 Equip.EquipEquipment(player.Weapon);
@@ -280,6 +281,52 @@ public class LevelDataSync : BaseSync
 
         SceneTransitionManagerPatch.Transition(_activeRequest.To, _activeRequest.From);
         _activeRequest = null;
+    }
+
+    // A pick left over from the other content pack (a base game weapon in Craaghelm, e.g. a client's stale pick when the
+    // run was continued without the grid) has no equipper on that pack's pawn, so the player entered unarmed: no
+    // active, no passive. Fall back to the first weapon of the level's pack that the host has unlocked.
+    private static Equipment UsableWeapon(Equipment weapon, string level)
+    {
+        // Only Craaghelm is checked: base game equippables may predate the content pack field.
+        if (weapon == Equipment.Invalid || !DlcConfiguration.IsDlcMap(IDlcProvider.DlcId.CRAAGHELM, level))
+        {
+            return weapon;
+        }
+
+        const Equippable.ContentPack pack = Equippable.ContentPack.DLC_Craaghelm;
+        var equippable = Equip.Convert(weapon);
+        if (equippable != null && equippable.IsAvailableInContentPack(pack))
+        {
+            return weapon;
+        }
+
+        foreach (var candidate in PerkManager.instance.allEquippables)
+        {
+            if (candidate is EquippableWeapon && candidate.IsAvailableInContentPack(pack) && UnlockedIn(candidate, pack))
+            {
+                var replacement = Equip.Convert(candidate);
+                if (replacement != Equipment.Invalid)
+                {
+                    Plugin.Log.LogWarning($"Weapon {equippable?.name} is not in {pack}, using {candidate.name}");
+                    return replacement;
+                }
+            }
+        }
+
+        return weapon;
+    }
+
+    private static bool UnlockedIn(Equippable equippable, Equippable.ContentPack pack)
+    {
+        try
+        {
+            return equippable.IsUnlockedInContentPack(pack);
+        }
+        catch (System.Exception)
+        {
+            return false;
+        }
     }
 
     private static void HandleSyncPacket(SyncLevelDataPacket packet)

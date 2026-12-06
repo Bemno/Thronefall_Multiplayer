@@ -137,7 +137,23 @@ public static class BuildSlotPatch
             // We happened to get here because we finished our choice after handling a ConfirmBuildPacket
             return;
         }
-        
+
+        if (self.GetComponent<Identifier>() == null)
+        {
+            // Ids are assigned at the end of the scene's first frame. Builds before that come from level-start scripts
+            // (AncientShrinePerk builds every shrine for free) that run identically on every peer, so build locally.
+            original(self, choice);
+            return;
+        }
+
+        if (!_disableNetworkHook && choice != null && !Plugin.Instance.Network.Server &&
+            Traverse.Create(self).Field<PlayerInteraction>("playerInteractionSelected").Value == null)
+        {
+            // A free build scripted by a perk (Outpost towers, Builders' Guild houses) with no player behind it. The
+            // host runs the same script and confirms the build; a request from here would be charged as a purchase.
+            return;
+        }
+
         if (!_disableNetworkHook && choice != null && self.ActivatorUpgradesThis && !Plugin.Instance.Network.Server)
         {
             // Part of a group (wall pieces) that vanilla builds together with its activator. Only the activator is
@@ -263,7 +279,10 @@ public static class BuildSlotPatch
         }
 
         var focussed = Traverse.Create(building.buildingInteractor).Field<bool>("focussed");
-        if (building.buildingInteractor.IsWaitingForChoice)
+        if (playerId == Plugin.Instance.PlayerManager.LocalId && ReleaseChoiceWaits(building))
+        {
+        }
+        else if (building.buildingInteractor.IsWaitingForChoice)
         {
             Plugin.Log.LogInfo("Cancel choice");
             // We are waiting on choice when the building has already been built, cancel it.
@@ -287,6 +306,46 @@ public static class BuildSlotPatch
                 break;
             }
         }
+    }
+
+    // Our own choice, already made: the choice coroutine has finished, so cancelling it does nothing. An interactor the
+    // upgrade does not reach through OnUpgrade (a Craaghelm Royal Forge research; a group member, whose purchase goes
+    // through its activator and fires OnParentUpgrade) stayed waiting for good, kept the focus and swallowed every
+    // Interact press: no attack, no building.
+    private static bool ReleaseChoiceWaits(BuildSlot building)
+    {
+        var interactors = new HashSet<BuildingInteractor>();
+        if (building.buildingInteractor != null)
+        {
+            interactors.Add(building.buildingInteractor);
+        }
+
+        if (TagManager.instance != null)
+        {
+            interactors.UnionWith(TagManager.instance.playerBuildingInteractors);
+        }
+
+        var released = false;
+        foreach (var interactor in interactors)
+        {
+            if (interactor == null || !interactor.IsWaitingForChoice)
+            {
+                continue;
+            }
+
+            var target = interactor.targetBuilding;
+            if (interactor != building.buildingInteractor && target != building &&
+                (target == null || target.ActivatorBuilding != building))
+            {
+                continue;
+            }
+
+            Plugin.Log.LogInfo($"Releasing the choice wait of {interactor.name}");
+            Traverse.Create(interactor).Method("OnTargetUpgrade").GetValue();
+            released = true;
+        }
+
+        return released;
     }
 
     // Vanilla TryToBuildOrUpgradeAndPay also builds the slots its activator upgrades along with it (the gate in a

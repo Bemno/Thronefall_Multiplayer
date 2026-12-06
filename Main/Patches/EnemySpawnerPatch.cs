@@ -1,4 +1,5 @@
-﻿using HarmonyLib;
+﻿using System.Collections.Generic;
+using HarmonyLib;
 using ThronefallMP.Components;
 using ThronefallMP.Network.Packets.Game;
 using UnityEngine;
@@ -203,6 +204,50 @@ public class EnemySpawnerPatch
 		return randomPointOnSpawnLine;
     }
 
+    // Reserves count consecutive ids and returns the first.
+    internal static ushort AllocateEnemyIds(int count)
+    {
+	    var first = AllocateEnemyId();
+	    for (var i = 1; i < count; ++i)
+	    {
+		    AllocateEnemyId();
+	    }
+
+	    return first;
+    }
+
+    // A level-placed spawn whose root is a container rather than an enemy (Freifort MM1's reverse siege: each night
+    // activates an "Enemy Base" holding archers and towers). Every enemy in it needs its own id, or only the host's
+    // copies count: kills by other players never reached the host and the night never ended.
+    private static List<TaggedObject> ContainerEnemies(GameObject root)
+    {
+	    var result = new List<TaggedObject>();
+	    if (root.GetComponent<Hp>() != null)
+	    {
+		    return result;
+	    }
+
+	    foreach (var tagged in root.GetComponentsInChildren<TaggedObject>(true))
+	    {
+		    if (tagged.Tags.Contains(TagManager.ETag.EnemyOwned) && tagged.GetComponent<Hp>() != null)
+		    {
+			    result.Add(tagged);
+		    }
+	    }
+
+	    return result;
+    }
+
+    internal static int SceneEnemyIdCount(Spawn self)
+    {
+	    if (IsSceneActivation(self) || !self.enemyPrefab.scene.isLoaded)
+	    {
+		    return 1;
+	    }
+
+	    return Mathf.Max(1, ContainerEnemies(self.enemyPrefab).Count);
+    }
+
     internal static bool IsSceneActivation(Spawn self)
     {
 	    return self.enemyPrefab != null && self.enemyPrefab.GetComponentInChildren<TaggedObject>() == null;
@@ -269,7 +314,7 @@ public class EnemySpawnerPatch
 		{
 			Wave = (byte)waveNumber,
 			Spawn = (byte)spawnIndex,
-			Id = AllocateEnemyId(),
+			Id = AllocateEnemyIds(SceneEnemyIdCount(self)),
 			Position = randomPointOnSpawnLine,
 			Coins = (byte)coins,
 			Elite = self.eliteEnemies
@@ -303,11 +348,23 @@ public class EnemySpawnerPatch
 		{
 			gameObject = self.enemyPrefab;
 			gameObject.SetActive(true);
-			var found = gameObject.TryGetComponent<Identifier>(out var identifier);
-			if (!found)
+			var members = ContainerEnemies(gameObject);
+			if (members.Count > 0)
 			{
-				identifier = gameObject.AddComponent<Identifier>();
-				identifier.SetIdentity(IdentifierType.Enemy, id);
+				// The host reserved one id per member (UpdateSpawn); the hierarchy order is the same on every peer.
+				for (var i = 0; i < members.Count; ++i)
+				{
+					if (members[i].GetComponent<Identifier>() == null)
+					{
+						members[i].gameObject.AddComponent<Identifier>().SetIdentity(IdentifierType.Enemy, (ushort)(id + i));
+					}
+				}
+
+				Plugin.Log.LogInfo($"Activated '{gameObject.name}' with {members.Count} enemies, ids {id}..{id + members.Count - 1}");
+			}
+			else if (!gameObject.TryGetComponent<Identifier>(out _))
+			{
+				gameObject.AddComponent<Identifier>().SetIdentity(IdentifierType.Enemy, id);
 			}
 		}
 		else

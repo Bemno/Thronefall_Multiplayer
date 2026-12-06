@@ -279,7 +279,15 @@ public static class BuildSlotPatch
         }
 
         var focussed = Traverse.Create(building.buildingInteractor).Field<bool>("focussed");
-        if (building.buildingInteractor.IsWaitingForChoice)
+        if (building.buildingInteractor.IsWaitingForChoice && playerId == Plugin.Instance.PlayerManager.LocalId)
+        {
+            // Our own choice, already made: the choice coroutine has finished, so cancelling it does nothing. When the
+            // upgrade does not reach this interactor through OnUpgrade (seen with a Craaghelm Royal Forge research),
+            // it stayed waiting for good, kept the focus, and swallowed every Interact press: no attack, no building.
+            Plugin.Log.LogInfo($"Releasing the choice wait of {building.buildingInteractor.name}");
+            Traverse.Create(building.buildingInteractor).Method("OnTargetUpgrade").GetValue();
+        }
+        else if (building.buildingInteractor.IsWaitingForChoice)
         {
             Plugin.Log.LogInfo("Cancel choice");
             // We are waiting on choice when the building has already been built, cancel it.

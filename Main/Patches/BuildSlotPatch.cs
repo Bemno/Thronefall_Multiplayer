@@ -279,13 +279,8 @@ public static class BuildSlotPatch
         }
 
         var focussed = Traverse.Create(building.buildingInteractor).Field<bool>("focussed");
-        if (building.buildingInteractor.IsWaitingForChoice && playerId == Plugin.Instance.PlayerManager.LocalId)
+        if (playerId == Plugin.Instance.PlayerManager.LocalId && ReleaseChoiceWaits(building))
         {
-            // Our own choice, already made: the choice coroutine has finished, so cancelling it does nothing. When the
-            // upgrade does not reach this interactor through OnUpgrade (seen with a Craaghelm Royal Forge research),
-            // it stayed waiting for good, kept the focus, and swallowed every Interact press: no attack, no building.
-            Plugin.Log.LogInfo($"Releasing the choice wait of {building.buildingInteractor.name}");
-            Traverse.Create(building.buildingInteractor).Method("OnTargetUpgrade").GetValue();
         }
         else if (building.buildingInteractor.IsWaitingForChoice)
         {
@@ -311,6 +306,46 @@ public static class BuildSlotPatch
                 break;
             }
         }
+    }
+
+    // Our own choice, already made: the choice coroutine has finished, so cancelling it does nothing. An interactor the
+    // upgrade does not reach through OnUpgrade (a Craaghelm Royal Forge research; a group member, whose purchase goes
+    // through its activator and fires OnParentUpgrade) stayed waiting for good, kept the focus and swallowed every
+    // Interact press: no attack, no building.
+    private static bool ReleaseChoiceWaits(BuildSlot building)
+    {
+        var interactors = new HashSet<BuildingInteractor>();
+        if (building.buildingInteractor != null)
+        {
+            interactors.Add(building.buildingInteractor);
+        }
+
+        if (TagManager.instance != null)
+        {
+            interactors.UnionWith(TagManager.instance.playerBuildingInteractors);
+        }
+
+        var released = false;
+        foreach (var interactor in interactors)
+        {
+            if (interactor == null || !interactor.IsWaitingForChoice)
+            {
+                continue;
+            }
+
+            var target = interactor.targetBuilding;
+            if (interactor != building.buildingInteractor && target != building &&
+                (target == null || target.ActivatorBuilding != building))
+            {
+                continue;
+            }
+
+            Plugin.Log.LogInfo($"Releasing the choice wait of {interactor.name}");
+            Traverse.Create(interactor).Method("OnTargetUpgrade").GetValue();
+            released = true;
+        }
+
+        return released;
     }
 
     // Vanilla TryToBuildOrUpgradeAndPay also builds the slots its activator upgrades along with it (the gate in a

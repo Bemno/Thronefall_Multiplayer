@@ -235,6 +235,47 @@ public static class PacketHandler
         EnemySpawnerPatch.SpawnEnemy(spawn, packet.DifficultyMulti, packet.Position, packet.Id, packet.Coins, packet.Elite);
     }
 
+    // Regular levels sit on LevelInteractors; bonus modes are listed by a map's BonusLevelInteractor and reached
+    // through its mode picker, which then opens the same level-select frame.
+    private static IEnumerable<(LevelInfo info, bool canBePlayed, BonusLevelInteractor bonus)> OpenableLevels(
+        LevelInteractor[] interactors)
+    {
+        foreach (var interactor in interactors)
+        {
+            if (interactor != null && interactor.levelInfo != null)
+            {
+                yield return (interactor.levelInfo, interactor.CanBePlayed, null);
+            }
+        }
+
+        foreach (var bonus in UnityEngine.Object.FindObjectsOfType<BonusLevelInteractor>(true))
+        {
+            if (bonus == null || bonus.levelsToPick == null)
+            {
+                continue;
+            }
+
+            foreach (var info in bonus.levelsToPick)
+            {
+                if (info != null)
+                {
+                    yield return (info, bonus.CanBePlayed, bonus);
+                }
+            }
+        }
+    }
+
+    private static void SelectLevel(LevelInfo info, BonusLevelInteractor bonus)
+    {
+        LevelInteractor.lastActiveLevelInfo = info;
+        if (bonus != null)
+        {
+            // Backing out of the level-select frame returns to the mode picker, which reads these.
+            BonusLevelInteractor.lastSelected = bonus;
+            BonusLevelInteractor.lastActiveLevelInfo = bonus.baseLevelInfo;
+        }
+    }
+
     private static void HandleLoadoutOpen(SteamNetworkingIdentity sender, BasePacket ipacket)
     {
         var packet = (LoadoutOpenPacket)ipacket;
@@ -251,15 +292,14 @@ public static class PacketHandler
         // so FindObjectsOfType resolves them on both host and client.
         var interactors = UnityEngine.Object.FindObjectsOfType<LevelInteractor>(true);
         Plugin.Log.LogInfo($"[LoadoutDiag] open rx scene={packet.Scene} interactors={interactors.Length}");
-        foreach (var interactor in interactors)
+        foreach (var (info, canBePlayed, bonus) in OpenableLevels(interactors))
         {
-            if (interactor == null || interactor.levelInfo == null ||
-                interactor.levelInfo.sceneName != packet.Scene)
+            if (info.sceneName != packet.Scene)
             {
                 continue;
             }
 
-            if (!interactor.CanBePlayed)
+            if (!canBePlayed)
             {
                 // Vanilla InteractionBegin refuses locked levels; progress can differ per machine.
                 Plugin.Log.LogInfo($"LoadoutOpen for locked level '{packet.Scene}', ignoring");
@@ -269,7 +309,7 @@ public static class PacketHandler
             var ui = UIFrameManager.instance;
             if (LoadoutFrames.IsPopupFrame(ui.ActiveFrame))
             {
-                if (LevelInteractor.lastActiveLevelInfo == interactor.levelInfo)
+                if (LevelInteractor.lastActiveLevelInfo == info)
                 {
                     // Already open on the same level (simultaneous open). No UI edge will occur, so the
                     // pending flags must NOT be set — they would leak and misclassify the next genuine
@@ -283,7 +323,7 @@ public static class PacketHandler
                 // ForceOpenLevelSelect would early-return, leaving the old level's title/buttons).
                 // The close+reopen completes inside this call — no UI edge — so set only
                 // SuppressNextDiff (the reopen's OnShow can mutate the selection).
-                LevelInteractor.lastActiveLevelInfo = interactor.levelInfo;
+                SelectLevel(info, bonus);
                 LoadoutState.SuppressNextDiff = true;
                 LoadoutFrames.CloseAllPopupFrames();
                 UIFrameManager.ForceOpenLevelSelect();
@@ -301,7 +341,7 @@ public static class PacketHandler
 
             // Replicate vanilla LevelInteractor.InteractionBegin for this level.
             LoadoutState.RemoteOpenPending = true;
-            LevelInteractor.lastActiveLevelInfo = interactor.levelInfo;
+            SelectLevel(info, bonus);
             UIFrameManager.ForceOpenLevelSelect();
             if (!LoadoutFrames.PopupOpen)
             {

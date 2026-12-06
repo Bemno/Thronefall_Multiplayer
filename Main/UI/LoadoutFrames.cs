@@ -143,6 +143,19 @@ public static class LoadoutFrames
         return sb.ToString();
     }
 
+    // Locks in the loadout of an active grid frame so a following CloseAllFrames (which deactivates it without
+    // re-showing the level-select frame, whose OnShow would reload the save's loadout) keeps the selection.
+    public static void LockInActiveGrid()
+    {
+        var ui = UIFrameManager.instance;
+        var helper = ui != null ? HelperFor(ui.ActiveFrame) : null;
+        var cancel = helper != null ? helper.GetComponentInChildren<ResetLoadoutOnCancel>(true) : null;
+        if (cancel != null)
+        {
+            cancel.LockInLoadout();
+        }
+    }
+
     // Closing can pop the grid back to the level-select frame rather than fully exiting, so close until
     // no popup-family frame is active (bounded — the family is at most a few frames deep).
     public static void CloseAllPopupFrames()

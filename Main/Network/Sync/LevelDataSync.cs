@@ -51,7 +51,8 @@ public class LevelDataSync : BaseSync
         foreach (var item in PerkManager.instance.CurrentlyEquipped)
         {
             var equipment = Equip.Convert(item.name);
-            if (equipment is Equipment.LongBow or Equipment.LightSpear or Equipment.HeavySword)
+            // Weapons are per player (PlayerData); the host's own must not reach the clients as a shared perk.
+            if (Equip.Weapons.Contains(equipment))
             {
                 continue;
             }
@@ -194,6 +195,16 @@ public class LevelDataSync : BaseSync
             }
         }
 
+        if (Equip.LevelHasNoWeapon(LevelProgressManager.instance.GetLevelInfoFromSceneName(packet.To)))
+        {
+            // Nobody gets a weapon there; Invalid makes every peer destroy its weapon equippers like vanilla does.
+            _activeRequest.SelectedWeapons.Clear();
+            foreach (var player in Plugin.Instance.PlayerManager.GetAllPlayers())
+            {
+                _activeRequest.SelectedWeapons[player.Id] = Equipment.Invalid;
+            }
+        }
+
         var allPicked = Plugin.Instance.PlayerManager.GetAllPlayers()
             .All(p => _activeRequest.SelectedWeapons.ContainsKey(p.Id));
         if (!allPicked)
@@ -298,6 +309,12 @@ public class LevelDataSync : BaseSync
                 // client then loaded its own stale copy of the old run.
                 MatchSaveLoadHandler.OverwriteCurrentSave = true;
                 SaveSync.ForgetHostSave(packet.Level);
+            }
+            else if (!DlcOwnership.IsLevelSelect(packet.Level))
+            {
+                // The host continues: a flag left set by an earlier fresh start that never reached a dawn save
+                // would make this client skip the host's save.
+                MatchSaveLoadHandler.OverwriteCurrentSave = false;
             }
             SceneTransitionManagerPatch.Transition(packet.Level, SceneTransitionManagerPatch.CurrentScene);
         }

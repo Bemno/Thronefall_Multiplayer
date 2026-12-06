@@ -1,4 +1,5 @@
-﻿using HarmonyLib;
+﻿using System.Collections.Generic;
+using HarmonyLib;
 using ThronefallMP.Components;
 using ThronefallMP.Network.Packets.Game;
 using UnityEngine;
@@ -203,6 +204,81 @@ public class EnemySpawnerPatch
 		return randomPointOnSpawnLine;
     }
 
+    // Reserves count consecutive ids and returns the first.
+    internal static ushort AllocateEnemyIds(int count)
+    {
+	    var first = AllocateEnemyId();
+	    for (var i = 1; i < count; ++i)
+	    {
+		    AllocateEnemyId();
+	    }
+
+	    return first;
+    }
+
+    // A level-placed spawn whose root is a container rather than an enemy (Freifort MM1's reverse siege: each night
+    // activates an "Enemy Base" holding archers and towers). Every enemy in it needs its own id, or only the host's
+    // copies count: kills by other players never reached the host and the night never ended.
+    private static List<TaggedObject> ContainerEnemies(GameObject root)
+    {
+	    var result = new List<TaggedObject>();
+	    if (root.GetComponent<Hp>() != null)
+	    {
+		    return result;
+	    }
+
+	    foreach (var tagged in root.GetComponentsInChildren<TaggedObject>(true))
+	    {
+		    if (tagged.Tags.Contains(TagManager.ETag.EnemyOwned) && tagged.GetComponent<Hp>() != null)
+		    {
+			    result.Add(tagged);
+		    }
+	    }
+
+	    return result;
+    }
+
+    internal static int SceneEnemyIdCount(Spawn self)
+    {
+	    if (IsSceneActivation(self) || !self.enemyPrefab.scene.isLoaded)
+	    {
+		    return 1;
+	    }
+
+	    return Mathf.Max(1, ContainerEnemies(self.enemyPrefab).Count);
+    }
+
+    internal static bool IsSceneActivation(Spawn self)
+    {
+	    return self.enemyPrefab != null && self.enemyPrefab.GetComponentInChildren<TaggedObject>() == null;
+    }
+
+    // Vanilla's TaggedObject-less branch of Spawn.Update: activate the scene object and finish the spawn, with no
+    // position roll, coins or buffs. Runs on every peer from the host's packet so the activation happens together.
+    // The object can be an inactive container whose enemy only becomes visible once enabled (Totend's FINAL BOSS FIGHT
+    // holds the dragon); that enemy gets the packet's id so HpSync covers it and its phases stay in step on every peer.
+    private static void ActivateSceneObject(Spawn self, ushort id)
+    {
+	    self.enemyPrefab.SetActive(true);
+	    Traverse.Create(self).Field<bool>("finished").Value = true;
+	    TaggedObject enemy = null;
+	    foreach (var tagged in self.enemyPrefab.GetComponentsInChildren<TaggedObject>())
+	    {
+		    if (tagged.Tags.Contains(TagManager.ETag.EnemyOwned) && tagged.GetComponent<Hp>() != null)
+		    {
+			    enemy = tagged;
+			    break;
+		    }
+	    }
+
+	    if (enemy != null && enemy.GetComponent<Identifier>() == null)
+	    {
+		    enemy.gameObject.AddComponent<Identifier>().SetIdentity(IdentifierType.Enemy, id);
+	    }
+
+	    Plugin.Log.LogInfo($"Activated scene object '{self.enemyPrefab.name}'{(enemy != null ? $", enemy '{enemy.name}' id {id}" : "")}");
+    }
+
     private static void UpdateSpawn(Spawn self, int waveNumber, int spawnIndex)
     {
 	    var finished = Traverse.Create(self).Field<bool>("finished");
@@ -219,7 +295,12 @@ public class EnemySpawnerPatch
 		}
 
 		waitBeforeNextSpawn.Value = self.interval;
-		var randomPointOnSpawnLine = RollSpawnPosition(self);
+		// Boss waves also "spawn" plain scene objects with no TaggedObject (Moorweg's final wave: the intro camera
+		// animation, a screen shake and an empty delay before Elara herself). Rolling a position for them threw,
+		// they never finished, so the wave never ended and killing the boss did not bring dawn or victory.
+		var randomPointOnSpawnLine = IsSceneActivation(self)
+			? self.enemyPrefab.transform.position
+			: RollSpawnPosition(self);
 
 		var coins = 0;
 		var spawnedUnits = Traverse.Create(self).Field<int>("spawnedUnits");
@@ -233,7 +314,7 @@ public class EnemySpawnerPatch
 		{
 			Wave = (byte)waveNumber,
 			Spawn = (byte)spawnIndex,
-			Id = AllocateEnemyId(),
+			Id = AllocateEnemyIds(SceneEnemyIdCount(self)),
 			Position = randomPointOnSpawnLine,
 			Coins = (byte)coins,
 			Elite = self.eliteEnemies
@@ -253,16 +334,37 @@ public class EnemySpawnerPatch
     // Spawn.Update: 1 for Ghostqueen, the private wave's difficultyMulti for KeyframedBoss).
     public static void SpawnEnemy(Spawn self, float difficultyMulti, Vector3 position, ushort id, int coins, bool elite)
     {
+		if (IsSceneActivation(self))
+		{
+			ActivateSceneObject(self, id);
+			return;
+		}
+
 		GameObject gameObject;
-		if (self.spawnLine == self.enemyPrefab.transform)
+		// Vanilla's test for an enemy placed in the level (activate it in place). Checking spawnLine == own transform
+		// missed bosses whose spawn line is a child (Freifort's Iron Castle, Sturmklamm's Eldermoles): an inactive
+		// clone was instantiated instead, the wave counted it as spawned and the final night ended in instant victory.
+		if (self.enemyPrefab.scene.isLoaded)
 		{
 			gameObject = self.enemyPrefab;
 			gameObject.SetActive(true);
-			var found = gameObject.TryGetComponent<Identifier>(out var identifier);
-			if (!found)
+			var members = ContainerEnemies(gameObject);
+			if (members.Count > 0)
 			{
-				identifier = gameObject.AddComponent<Identifier>();
-				identifier.SetIdentity(IdentifierType.Enemy, id);
+				// The host reserved one id per member (UpdateSpawn); the hierarchy order is the same on every peer.
+				for (var i = 0; i < members.Count; ++i)
+				{
+					if (members[i].GetComponent<Identifier>() == null)
+					{
+						members[i].gameObject.AddComponent<Identifier>().SetIdentity(IdentifierType.Enemy, (ushort)(id + i));
+					}
+				}
+
+				Plugin.Log.LogInfo($"Activated '{gameObject.name}' with {members.Count} enemies, ids {id}..{id + members.Count - 1}");
+			}
+			else if (!gameObject.TryGetComponent<Identifier>(out _))
+			{
+				gameObject.AddComponent<Identifier>().SetIdentity(IdentifierType.Enemy, id);
 			}
 		}
 		else

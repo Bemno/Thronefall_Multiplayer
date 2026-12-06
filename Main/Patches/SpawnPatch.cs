@@ -88,7 +88,10 @@ internal static class SpawnPatch
         }
 
         waitBeforeNextSpawn.Value = self.interval;
-        var position = EnemySpawnerPatch.RollSpawnPosition(self);
+        // The dragon's on-death King is a scene object, so the position is free to carry where the host placed the
+        // stage 2 spawner: clients would otherwise sample it from their own, differently animated, dragon.
+        var stage2 = BossSpawnRegistry.DeathStage(self);
+        var position = stage2 != null ? stage2.transform.position : EnemySpawnerPatch.RollSpawnPosition(self);
 
         var coins = 0;
         var spawnedUnits = Traverse.Create(self).Field<int>("spawnedUnits");
@@ -101,7 +104,7 @@ internal static class SpawnPatch
         var packet = new BossSpawnPacket
         {
             SpawnRef = spawnRef,
-            Id = EnemySpawnerPatch.AllocateEnemyId(),
+            Id = EnemySpawnerPatch.AllocateEnemyIds(EnemySpawnerPatch.SceneEnemyIdCount(self)),
             Position = position,
             Coins = coins,
             Elite = self.eliteEnemies,
